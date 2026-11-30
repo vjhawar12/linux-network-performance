@@ -30,8 +30,6 @@ int app(int argc, char *argv[]) {
         }
         int src_idx = intf_name_to_index(source_intf_name); 
         int dest_idx = intf_name_to_index(destination_intf_name); 
-        std::atomic<bool> start_generator = false;
-        std::atomic<bool> start_receiver = false; 
         try {
             MacAddress dest_mac_address(_dest_mac); 
             MacAddress source_mac_address(_src_mac); 
