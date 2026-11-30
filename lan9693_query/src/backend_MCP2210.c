@@ -9,7 +9,8 @@
 struct spi_context_t {
     libusb_device* device;
     libusb_device_handle* handle;
-    unsigned char endpoint_addr;
+    unsigned char epout_addr;
+    unsigned char epin_addr;
     ssize_t timeout_ms; 
 }; 
 
@@ -79,9 +80,19 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
                         struct libusb_interface intf = config->interface[0]; 
                         if (intf.num_altsetting > 0) {
                             struct libusb_interface_descriptor *desc = intf.altsetting; 
-                            if (desc->bNumEndpoints > 0) {
-                                c->endpoint_addr = desc->endpoint[0].bEndpointAddress; 
-                            }
+                            int endpoints = desc->bNumEndpoints;
+                            if (endpoints >= 2) { 
+                                if (desc->endpoint[0].bEndpointAddress & LIBUSB_ENDPOINT_IN) {
+                                    c->epin_addr = desc->endpoint[0].bEndpointAddress;
+                                } else {
+                                    c->epout_addr = desc->endpoint[0].bEndpointAddress;
+                                }
+                                if (desc->endpoint[1].bEndpointAddress & LIBUSB_ENDPOINT_IN) {
+                                    c->epin_addr = desc->endpoint[1].bEndpointAddress;
+                                } else {
+                                    c->epout_addr = desc->endpoint[1].bEndpointAddress;
+                                }
+                            }                            
                         }
                     } 
                     ret = libusb_set_auto_detach_kernel_driver(c->handle, 1);
@@ -122,7 +133,7 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     setup_xfer.spi_mode = setup->mode;
     c->timeout_ms = setup->timeout_ms; 
     int xferred_bytes = 0; 
-    libusb_interrupt_transfer(c->handle, c->endpoint_addr, &setup_xfer, sizeof(setup_xfer), &xferred_bytes, setup->timeout_ms);   
+    libusb_interrupt_transfer(c->handle, c->epout_addr, &setup_xfer, sizeof(setup_xfer), &xferred_bytes, setup->timeout_ms);   
     if (xferred_bytes != sizeof(setup_xfer)) {
         printf("SPI transfer failed!");
     }
@@ -136,8 +147,8 @@ int spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len) {
     data_xfer.bytes_to_xfer = len;
     memcpy(data_xfer.data, tx, len); 
     int xferred_bytes = 0;
-    libusb_interrupt_transfer(ctx->handle, ctx->endpoint_addr, &data_xfer, sizeof(data_xfer), &xferred_bytes, ctx->timeout_ms);    
-    
+    libusb_interrupt_transfer(ctx->handle, ctx->epout_addr, &data_xfer, sizeof(data_xfer), &xferred_bytes, ctx->timeout_ms);    
+    // add rx here
     return xferred_bytes;
 }
 
