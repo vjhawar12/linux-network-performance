@@ -16,6 +16,9 @@ add_executable(
     02_af_packet/helpers.cpp
     02_af_packet/packet_generator.cpp
     02_af_packet/packet_receiver.cpp
+    lan9693_query/src/lan9693_spi.c
+    lan9693_query/src/lan9693_query.c
+    lan9693_query/src/backend_MCP2210.c
 )
 
 # 5. Attach header directories directly to the target

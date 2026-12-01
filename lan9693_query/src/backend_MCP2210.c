@@ -69,7 +69,7 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
         return ret; 
     }
     spi_context_t* c = calloc(1, sizeof(spi_context_t));
-    libusb_device** list; 
+    libusb_device** list = NULL; 
     int devices_found = libusb_get_device_list(NULL, &list);
     if (devices_found > 0) {
         for (int i = 0; i < devices_found; i++) {
