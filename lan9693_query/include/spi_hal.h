@@ -28,8 +28,8 @@ typedef struct spi_setup_t {
 // this is an incomplete type in translation units that don't include the definition
 typedef struct spi_context_t spi_context_t; 
 
-int spi_init(spi_context_t **ctx, uint32_t speed_hz);
-int spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len);
+int spi_init(spi_context_t **ctx, spi_setup_t *setup);
+int spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len, int *xferred_bytes); 
 void spi_close(spi_context_t **ctx);
 
 #endif

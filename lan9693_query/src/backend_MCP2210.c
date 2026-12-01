@@ -1,4 +1,5 @@
 #include "../include/spi_hal.h"
+#include "../include/lan9693_spi.h"
 #include <libusb-1.0/libusb.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +35,14 @@ typedef struct __attribute__((packed)) mcp2210_data_report_t  {
     uint8_t reserved[2];
     uint8_t data[60];
 } mcp2210_data_report_t; 
+
+typedef struct __attribute__((packed)) mcp2210_data_recvd_t {
+    uint8_t opcode;
+    uint8_t success;
+    uint8_t num_bytes_recvd;
+    uint8_t status;
+    uint8_t data[60]; 
+} mcp2210_data_recvd_t; 
 
 // intitializing the usb to spi adaptor with libusb
 int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
@@ -130,6 +139,8 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     setup_xfer.active_cs[1] = setup->active_cs_low? 0x00 : 0xFF;
     setup_xfer.idle_cs[0] = setup->idle_cs_high? 0xFF : 0x00;
     setup_xfer.idle_cs[1] = setup->idle_cs_high? 0xFF : 0x00; 
+    setup_xfer.bytes_to_xfer[0] =  setup->bytes_to_xfer & 0xFF;
+    setup_xfer.bytes_to_xfer[1] =  (setup->bytes_to_xfer >> 1) & 0xFF; 
     setup_xfer.spi_mode = setup->mode;
     c->timeout_ms = setup->timeout_ms; 
     int xferred_bytes = 0; 
@@ -141,15 +152,74 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     return 0; 
 }
 
-// returns the number of bytes successfully transferred or -1 if receive failed
-int spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len) {
-    mcp2210_data_report_t data_xfer = {0};
+// len must be <= 60 due to the tx/rx buffers on the mcp2210 
+int spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len, int *xferred_bytes) {
+    if (len > 60) return -3; 
+    int attempts = 0; 
+    int max_attempts = 50; 
+    int ret = 0; 
+    mcp2210_data_report_t data_xfer = {0}; 
+    data_xfer.opcode = 0x42;
     data_xfer.bytes_to_xfer = len;
-    memcpy(data_xfer.data, tx, len); 
-    int xferred_bytes = 0;
-    libusb_interrupt_transfer(ctx->handle, ctx->epout_addr, &data_xfer, sizeof(data_xfer), &xferred_bytes, ctx->timeout_ms);    
-    // add rx here
-    return xferred_bytes;
+    memcpy(data_xfer.data, tx, data_xfer.bytes_to_xfer);
+    resend:  
+    int usb_xferred = 0; 
+    libusb_interrupt_transfer(ctx->handle, ctx->epout_addr, &data_xfer, sizeof(data_xfer), &usb_xferred, ctx->timeout_ms);     
+    mcp2210_data_recvd_t data_recvd = {0}; 
+    data_recvd.opcode = 0x42;
+    int bytes_recvd = 0;
+    libusb_interrupt_transfer(ctx->handle, ctx->epin_addr, &data_recvd, sizeof(data_recvd), &bytes_recvd, ctx->timeout_ms);
+    // inspect data_xfer byte index 1 to determine which response 1-5 you're getting and then determine what to do next
+    uint8_t status_code = data_recvd.success;
+    switch (status_code) {
+        // response 1
+        case 0xF7:
+            ret = -2;
+            break;
+        case 0x00:
+            switch (data_recvd.status) {
+                // response 2
+                case 0x20:
+                    data_xfer.bytes_to_xfer = 0;
+                    attempts++;
+                    if (attempts < max_attempts) {
+                        goto resend;   
+                    }
+                    ret = -1;
+                    break; 
+                // response 4
+                case 0x30:
+                    ret = -1;
+                    break;
+                // response 5
+                case 0x10:
+                    if (data_recvd.num_bytes_recvd < len) {                        
+                        memcpy(rx, data_recvd.data, data_recvd.num_bytes_recvd);
+                        *xferred_bytes = data_recvd.num_bytes_recvd;
+                    } else {
+                        memcpy(rx, data_recvd.data, len);
+                        *xferred_bytes = len;
+                    }
+                    ret = 0; 
+                    break;
+                default:
+                    ret = -1;
+                    break;
+            }
+            break;
+        // response 3
+        case 0xF8:
+            attempts++;
+            if (attempts < max_attempts) {
+                goto resend;   
+            }
+            ret = -1; 
+            break;
+        default:
+            ret = -1; 
+            break;
+    }
+    return ret;
 }
 
 void spi_close(spi_context_t **ctx) {
