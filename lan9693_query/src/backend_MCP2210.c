@@ -71,11 +71,6 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     spi_context_t* c = calloc(1, sizeof(spi_context_t));
     libusb_device** list; 
     int devices_found = libusb_get_device_list(NULL, &list);
-    if (&list == NULL) {
-        printf("libusb_get_device_list failed!"); 
-        libusb_exit(NULL);
-        return 1;
-    }
     if (devices_found > 0) {
         for (int i = 0; i < devices_found; i++) {
             struct libusb_device_descriptor desc;
@@ -98,29 +93,27 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
                     return ret;
                 }
                 // use libusb_endpoint_descriptor to access the endpoint address and fill out endpoint_addr with that
-                struct libusb_config_descriptor* config; 
+                struct libusb_config_descriptor* config = NULL; 
                 libusb_get_active_config_descriptor(c->device, &config); 
-                if (config->bDescriptorType == LIBUSB_DT_HID) {
-                    struct libusb_interface intf = config->interface[0]; 
-                    if (intf.num_altsetting > 0) {
-                        struct libusb_interface_descriptor *desc = intf.altsetting; 
-                        if (desc->bInterfaceClass == LIBUSB_CLASS_HID) {
-                            int endpoints = desc->bNumEndpoints;
-                            if (endpoints >= 2) { 
-                                if (desc->endpoint[0].bEndpointAddress & LIBUSB_ENDPOINT_IN) {
-                                    c->epin_addr = desc->endpoint[0].bEndpointAddress;
-                                } else {
-                                    c->epout_addr = desc->endpoint[0].bEndpointAddress;
-                                }
-                                if (desc->endpoint[1].bEndpointAddress & LIBUSB_ENDPOINT_IN) {
-                                    c->epin_addr = desc->endpoint[1].bEndpointAddress;
-                                } else {
-                                    c->epout_addr = desc->endpoint[1].bEndpointAddress;
-                                }
-                            }          
-                        }                  
-                    }
-                } 
+                struct libusb_interface intf = config->interface[0]; 
+                if (intf.num_altsetting > 0) {
+                    struct libusb_interface_descriptor *desc = intf.altsetting; 
+                    if (desc->bInterfaceClass == LIBUSB_CLASS_HID) {
+                        int endpoints = desc->bNumEndpoints;
+                        if (endpoints >= 2) { 
+                            if (desc->endpoint[0].bEndpointAddress & LIBUSB_ENDPOINT_IN) {
+                                c->epin_addr = desc->endpoint[0].bEndpointAddress;
+                            } else {
+                                c->epout_addr = desc->endpoint[0].bEndpointAddress;
+                            }
+                            if (desc->endpoint[1].bEndpointAddress & LIBUSB_ENDPOINT_IN) {
+                                c->epin_addr = desc->endpoint[1].bEndpointAddress;
+                            } else {
+                                c->epout_addr = desc->endpoint[1].bEndpointAddress;
+                            }
+                        }          
+                    }                  
+                }
                 ret = libusb_set_auto_detach_kernel_driver(c->handle, 1);
                 if (ret == LIBUSB_ERROR_NOT_SUPPORTED) {
                     printf("Kernel detachment not supported on this platform\n");
@@ -154,11 +147,11 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     libusb_interrupt_transfer(c->handle, c->epin_addr, &chip_settings_resp, sizeof(chip_settings_resp), &xferred_bytes, setup->timeout_ms);   
     mcp2210_cfg_report_t setup_xfer = {0};
     setup_xfer.opcode = 0x40;
-    setup_xfer.bitrate[3] = setup->bitrate_hz & 0xFF; 
-    setup_xfer.bitrate[2] = (setup->bitrate_hz >> 8) & 0xFF;
-    setup_xfer.bitrate[1] = (setup->bitrate_hz >> 16) & 0xFF; 
-    setup_xfer.bitrate[0] = (setup->bitrate_hz >> 24) & 0xFF;
-    setup_xfer.active_cs[0] = setup->active_cs_low? 0x00 : 0xFF;
+    setup_xfer.bitrate[0] = setup->bitrate_hz & 0xFF; 
+    setup_xfer.bitrate[1] = (setup->bitrate_hz >> 8) & 0xFF;
+    setup_xfer.bitrate[2] = (setup->bitrate_hz >> 16) & 0xFF; 
+    setup_xfer.bitrate[3] = (setup->bitrate_hz >> 24) & 0xFF;
+    setup_xfer.active_cs[0] = setup->active_cs_low? 0x00 : 0xFE;
     setup_xfer.active_cs[1] = setup->active_cs_low? 0x00 : 0xFF;
     setup_xfer.idle_cs[0] = setup->idle_cs_high? 0xFF : 0x00;
     setup_xfer.idle_cs[1] = setup->idle_cs_high? 0xFF : 0x00; 
@@ -181,7 +174,7 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     switch (status_code) {
         case 0x00:
             // check bytes 4-20 and verify they match setup_xfer
-            if (memcmp((uint8_t*)&setup_xfer + 3,  (uint8_t*)&setup_response + 3, 17) != 0 || xferred_bytes != sizeof(setup_xfer)) {
+            if (memcmp((uint8_t*)&setup_xfer + 4,  (uint8_t*)&setup_response + 4, 17) != 0 || xferred_bytes != sizeof(setup_xfer)) {
                 printf("SPI setup failed!\n");
                 return -2;
             } else {
