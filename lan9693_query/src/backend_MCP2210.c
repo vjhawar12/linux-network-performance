@@ -3,6 +3,7 @@
 #include <libusb-1.0/libusb.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 #define VID 0x04D8
 #define PID 0x00DE
@@ -68,7 +69,7 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
         libusb_exit(NULL);
         return ret; 
     }
-    spi_context_t* c = calloc(1, sizeof(spi_context_t));
+    spi_context_t* c = (spi_context_t*)calloc(1, sizeof(spi_context_t));
     libusb_device** list = NULL; 
     int devices_found = libusb_get_device_list(NULL, &list);
     if (devices_found > 0) {
@@ -97,7 +98,7 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
                 libusb_get_active_config_descriptor(c->device, &config); 
                 struct libusb_interface intf = config->interface[0]; 
                 if (intf.num_altsetting > 0) {
-                    struct libusb_interface_descriptor *desc = intf.altsetting; 
+                    const struct libusb_interface_descriptor *desc = intf.altsetting; 
                     if (desc->bInterfaceClass == LIBUSB_CLASS_HID) {
                         int endpoints = desc->bNumEndpoints;
                         if (endpoints >= 2) { 
@@ -142,9 +143,9 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     chip_settings_xfer.opcode = 0x21;
     chip_settings_xfer.gp_pin_designation[0] = 0x01;
     int xferred_bytes = 0;
-    libusb_interrupt_transfer(c->handle, c->epout_addr, &chip_settings_xfer, sizeof(chip_settings_xfer), &xferred_bytes, setup->timeout_ms); 
+    libusb_interrupt_transfer(c->handle, c->epout_addr, (unsigned char*)&chip_settings_xfer, sizeof(chip_settings_xfer), &xferred_bytes, setup->timeout_ms); 
     mcp2210_chip_settings chip_settings_resp = {0};
-    libusb_interrupt_transfer(c->handle, c->epin_addr, &chip_settings_resp, sizeof(chip_settings_resp), &xferred_bytes, setup->timeout_ms);   
+    libusb_interrupt_transfer(c->handle, c->epin_addr, (unsigned char*)&chip_settings_resp, sizeof(chip_settings_resp), &xferred_bytes, setup->timeout_ms);   
     mcp2210_cfg_report_t setup_xfer = {0};
     setup_xfer.opcode = 0x40;
     setup_xfer.bitrate[0] = setup->bitrate_hz & 0xFF; 
@@ -163,13 +164,13 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     int attempts = 0;
     int max_attempts = 5; 
     retry:
-    libusb_interrupt_transfer(c->handle, c->epout_addr, &setup_xfer, sizeof(setup_xfer), &xferred_bytes, setup->timeout_ms);   
+    libusb_interrupt_transfer(c->handle, c->epout_addr, (unsigned char*)&setup_xfer, sizeof(setup_xfer), &xferred_bytes, setup->timeout_ms);   
     if (xferred_bytes != sizeof(setup_xfer)) {
         printf("SPI setup failed!");
         return -2; 
     }
     mcp2210_cfg_report_t setup_response = {0};
-    libusb_interrupt_transfer(c->handle, c->epin_addr, &setup_response, sizeof(setup_response), &xferred_bytes, setup->timeout_ms);
+    libusb_interrupt_transfer(c->handle, c->epin_addr, (unsigned char*)&setup_response, sizeof(setup_response), &xferred_bytes, setup->timeout_ms);
     uint8_t status_code = *((uint8_t*)&setup_response + 1);
     switch (status_code) {
         case 0x00:
@@ -207,11 +208,11 @@ int spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len, int
     memcpy(data_xfer.data, tx, data_xfer.bytes_to_xfer);
     resend:  
     int usb_xferred = 0; 
-    libusb_interrupt_transfer(ctx->handle, ctx->epout_addr, &data_xfer, sizeof(data_xfer), &usb_xferred, ctx->timeout_ms);     
+    libusb_interrupt_transfer(ctx->handle, ctx->epout_addr, (unsigned char*)&data_xfer, sizeof(data_xfer), &usb_xferred, ctx->timeout_ms);     
     mcp2210_data_recvd_t data_recvd = {0}; 
     data_recvd.opcode = 0x42;
     int bytes_recvd = 0;
-    libusb_interrupt_transfer(ctx->handle, ctx->epin_addr, &data_recvd, sizeof(data_recvd), &bytes_recvd, ctx->timeout_ms);
+    libusb_interrupt_transfer(ctx->handle, ctx->epin_addr, (unsigned char*)&data_recvd, sizeof(data_recvd), &bytes_recvd, ctx->timeout_ms);
     // inspect data_xfer byte index 1 to determine which response 1-5 you're getting and then determine what to do next
     uint8_t status_code = data_recvd.success;
     switch (status_code) {

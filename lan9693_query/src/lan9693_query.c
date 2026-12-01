@@ -10,6 +10,6 @@ void run() {
         .mode = SPI_MODE_0,
         .bytes_to_xfer = LAN9693_SPI_BYTES_TO_XFER
     };
-    spi_init(&ctx, &setup);
+    spi_init(&ctx, &setup); 
     spi_close(&ctx);
 }

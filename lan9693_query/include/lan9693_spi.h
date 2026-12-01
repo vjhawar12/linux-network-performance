@@ -16,4 +16,7 @@ const uint8_t LAN9693_SPI_WRITE_BYTES = LAN9693_SPI_ADDRESS_BYTES + LAN9693_SPI_
 // however this needs to be verified
 const uint8_t LAN9693_SPI_BYTES_TO_XFER = LAN9693_SPI_READ_BYTES;
 
+int lan9693_spi_read(spi_context_t* ctx, const uint32_t addr, uint32_t *const value);
+int lan9693_spi_write(spi_context_t* ctx, const uint32_t addr, const uint32_t value);
+
 #endif
