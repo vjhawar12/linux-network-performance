@@ -24,6 +24,7 @@ add_executable(
     lan9693_query/src/lan9693_spi.c
     lan9693_query/src/lan9693_query.c
     lan9693_query/src/backend_MCP2210.c
+    lan9693_query/include/switch_statistics.h
 )
 
 # 5. Attach header directories directly to the target
