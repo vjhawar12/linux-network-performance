@@ -1,5 +1,6 @@
 #include "../include/spi_hal.h"
 #include "../include/lan9693_spi.h"
+#include "../include/lan9693_regs.h"
 
 void run() {
     spi_context_t *ctx = NULL;
@@ -11,5 +12,7 @@ void run() {
         .bytes_to_xfer = LAN9693_SPI_BYTES_TO_XFER
     };
     spi_init(&ctx, &setup); 
+    uint32_t chip_id = 0;
+    lan9693_spi_read(ctx, REG_ADDR(VTSS_DEVCPU_GCB_CHIP_ID), &chip_id); 
     spi_close(&ctx);
 }

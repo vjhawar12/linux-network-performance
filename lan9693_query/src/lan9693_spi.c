@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdio.h>
 
+
 #define TO_SPI(_a_) (_a_ & 0x007FFFFF) /* 23 bit SPI address */
 
 int lan9693_spi_read(spi_context_t* ctx, const uint32_t addr, uint32_t *const value) {
@@ -33,7 +34,7 @@ int lan9693_spi_write(spi_context_t* ctx, const uint32_t addr, const uint32_t va
     uint8_t     rx[sizeof(tx)] = {0};
     uint32_t    siaddr = TO_SPI(addr);
     int         xferred_bytes = 0;
-    int         ret;
+    int         ret = 0;
     tx[0] = (uint8_t)(0x80 | (siaddr >> 16));
     tx[1] = (uint8_t)(siaddr >> 8);
     tx[2] = (uint8_t)(siaddr >> 0);
