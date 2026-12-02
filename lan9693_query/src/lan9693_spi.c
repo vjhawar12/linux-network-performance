@@ -3,7 +3,6 @@
 #include <string.h>
 #include <stdio.h>
 
-
 #define TO_SPI(_a_) (_a_ & 0x007FFFFF) /* 23 bit SPI address */
 
 int lan9693_spi_read(spi_context_t* ctx, const uint32_t addr, uint32_t *const value) {

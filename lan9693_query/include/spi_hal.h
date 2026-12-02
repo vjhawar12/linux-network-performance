@@ -5,6 +5,8 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
+#include <sys/types.h>
 
 typedef enum spi_mode_t {
     SPI_MODE_0,
