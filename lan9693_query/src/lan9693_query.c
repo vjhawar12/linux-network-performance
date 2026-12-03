@@ -28,7 +28,7 @@ uint32_t lan9693_query_get_chipid(spi_context_t *ctx) {
     return chip_id; 
 }
 
-void lan9693_query_get_switch_stats(spi_context_t *ctx, switch_stats_t *stats, const port_conf_t *cnf) {
+void lan9693_query_update_switch_stats(spi_context_t *ctx, switch_stats_t *stats, const port_conf_t *cnf) {
     // tracks frames rejected at the RX MAC
     uint32_t rx_bad_bytes_cnt = 0; 
     if (cnf->is_10g) {
@@ -68,4 +68,14 @@ void lan9693_query_get_switch_stats(spi_context_t *ctx, switch_stats_t *stats, c
         total_drop_frames += (uint64_t)green_drop + yellow_drop;
     }
     stats->frames_discarded_by_egress_queues = total_drop_frames;
+}
+
+uint64_t get_aggregate_switch_stats(switch_stats_t *stats) {
+    return (
+        stats->frames_discarded_by_egress_queues + 
+        stats->frames_discarded_by_ingress_analyzer + 
+        stats->rx_crc_errors + 
+        stats->rx_oversize_errors + 
+        stats->rx_undersize_errors
+    ); 
 }

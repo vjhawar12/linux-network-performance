@@ -25,6 +25,7 @@ typedef struct port_conf_t {
 
 bool lan9693_query_init(spi_context_t *ctx, const port_conf_t *cnf); 
 uint32_t lan9693_query_get_chipid(spi_context_t *ctx); 
-void lan9693_query_get_switch_stats(spi_context_t *ctx, switch_stats_t *stats, const port_conf_t *cnf); 
+void lan9693_query_update_switch_stats(spi_context_t *ctx, switch_stats_t *stats, const port_conf_t *cnf); 
+uint64_t get_aggregate_switch_stats(switch_stats_t *stats); 
 
 #endif
