@@ -10,6 +10,7 @@ typedef struct switch_stats_t {
     uint32_t rx_crc_errors;
     uint32_t rx_undersize_errors;
     uint32_t rx_oversize_errors;
+    uint32_t frames_discarded_by_ingress_analyzer;
 } switch_stats_t;
 
 bool lan9693_query_init(); 
