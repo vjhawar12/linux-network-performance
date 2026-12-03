@@ -18,6 +18,7 @@
 
 // forward declaration of incomplete type
 typedef struct spi_context_t spi_context_t; 
+typedef enum spi_ret_t spi_ret_t; 
 
 spi_ret_t lan9693_spi_read(spi_context_t* ctx, const uint32_t addr, uint32_t *const value);
 spi_ret_t lan9693_spi_write(spi_context_t* ctx, const uint32_t addr, const uint32_t value);

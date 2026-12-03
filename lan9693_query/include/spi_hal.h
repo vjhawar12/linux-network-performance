@@ -9,13 +9,13 @@
 #include <sys/types.h>
 
 typedef enum spi_ret_t {
-    SPI_TRANSFER_FINISHED,
-    SPI_RETRIES_EXCEEDED,
-    SPI_WAITING_FOR_DATA,
-    SPI_BUS_OWNED,
-    SPI_SETUP_FAILED,
-    SPI_SETUP_SUCCESS,
-    SPI_ERR_UNKNOWN
+    SPI_TRANSFER_FINISHED = (1U << 0),
+    SPI_RETRIES_EXCEEDED  = (1U << 1),
+    SPI_WAITING_FOR_DATA  = (1U << 2),
+    SPI_BUS_OWNED         = (1U << 3),
+    SPI_SETUP_FAILED      = (1U << 4),
+    SPI_SETUP_SUCCESS     = (1U << 5),
+    SPI_ERR_UNKNOWN       = (1U << 6)
 } spi_ret_t;
 
 typedef enum spi_mode_t {

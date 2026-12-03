@@ -197,7 +197,7 @@ spi_ret_t spi_init(spi_context_t **ctx, spi_setup_t *setup) {
 }
 
 // len must be <= 60 due to the tx/rx buffers on the mcp2210 
-// returns 0 for success
+// returns SPI_TRANSFER_FINISHED for success
 spi_ret_t spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len, int *xferred_bytes) {
     if (len > 60) return -3; 
     int attempts = 0; 

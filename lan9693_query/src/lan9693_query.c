@@ -15,11 +15,12 @@ switch_settings_t port0_cfg = {
 };
 */
 
-bool lan9693_query_init(spi_context_t *ctx) {
-    lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CFG), VTSS_F_XQS_STAT_CFG_STAT_CLEAR_SHOT(0));
-    lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CNT_CFG), VTSS_F_XQS_STAT_CNT_CFG_DROP_COUNT_EGRESS(1)); 
+spi_ret_t lan9693_query_init(spi_context_t *ctx) {
+    spi_ret_t ret = 0; 
+    ret |= lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CFG), VTSS_F_XQS_STAT_CFG_STAT_CLEAR_SHOT(0));
+    ret |= lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CNT_CFG), VTSS_F_XQS_STAT_CNT_CFG_DROP_COUNT_EGRESS(1)); 
     // use the following 2 register writes if velocitydrive/mesa is configuring the switch
-    lan9693_spi_write(
+    ret |= lan9693_spi_write(
         ctx, 
         REG_ADDR(
             VTSS_ANA_AC_STAT_GLOBAL_CFG_PORT_STAT_GLOBAL_EVENT_MASK(
@@ -29,7 +30,7 @@ bool lan9693_query_init(spi_context_t *ctx) {
         VTSS_F_ANA_AC_STAT_GLOBAL_CFG_PORT_STAT_GLOBAL_EVENT_MASK_GLOBAL_EVENT_MASK(0x30001)
     );
     // count policer drops
-    lan9693_spi_write(
+    ret |= lan9693_spi_write(
         ctx, 
         REG_ADDR(
             VTSS_ANA_AC_STAT_GLOBAL_CFG_PORT_STAT_GLOBAL_EVENT_MASK(
@@ -38,54 +39,58 @@ bool lan9693_query_init(spi_context_t *ctx) {
         ),
         VTSS_F_ANA_AC_STAT_GLOBAL_CFG_PORT_STAT_GLOBAL_EVENT_MASK_GLOBAL_EVENT_MASK(0xf0f0)
     ); 
-    return true;
+    return ret;
 }
 
 uint32_t lan9693_query_get_chipid(spi_context_t *ctx) {
     uint32_t chip_id = 0;
-    lan9693_spi_read(ctx, REG_ADDR(VTSS_DEVCPU_GCB_CHIP_ID), &chip_id); 
-    return chip_id; 
+    spi_ret_t ret = lan9693_spi_read(ctx, REG_ADDR(VTSS_DEVCPU_GCB_CHIP_ID), &chip_id); 
+    if (ret == SPI_TRANSFER_FINISHED) {
+        return chip_id;
+    } 
+    return ret; 
 }
 
-void lan9693_query_update_switch_stats(spi_context_t *ctx, switch_stats_t *stats, const port_conf_t *cnf) {
+spi_ret_t lan9693_query_update_switch_stats(spi_context_t *ctx, switch_stats_t *stats, const port_conf_t *cnf) {
     // selecting the port from port_conf_t *cnf
-    lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CFG), VTSS_F_XQS_STAT_CFG_STAT_VIEW(cnf->port_index)); 
+    spi_ret_t ret = 0;
+    ret |= lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CFG), VTSS_F_XQS_STAT_CFG_STAT_VIEW(cnf->port_index)); 
     // tracks frames rejected at the RX MAC
     uint32_t rx_bad_bytes_cnt = 0; 
     if (cnf->is_10g) {
-        lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_BAD_BYTES_CNT(cnf->mac_target)), &rx_bad_bytes_cnt); 
+        ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_BAD_BYTES_CNT(cnf->mac_target)), &rx_bad_bytes_cnt); 
         stats->rx_bad_bytes_delta = rx_bad_bytes_cnt - stats->rx_bad_bytes_prev; 
         stats->rx_bad_bytes_prev = rx_bad_bytes_cnt; 
         if (stats->rx_bad_bytes_delta > 0) { 
-            lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_CRC_ERR_CNT(cnf->mac_target)), &(stats->rx_crc_errors)); 
-            lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_UNDERSIZE_CNT(cnf->mac_target)), &(stats->rx_undersize_errors)); 
-            lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_OVERSIZE_CNT(cnf->mac_target)), &(stats->rx_oversize_errors)); 
+            ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_CRC_ERR_CNT(cnf->mac_target)), &(stats->rx_crc_errors)); 
+            ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_UNDERSIZE_CNT(cnf->mac_target)), &(stats->rx_undersize_errors)); 
+            ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_OVERSIZE_CNT(cnf->mac_target)), &(stats->rx_oversize_errors)); 
         }
     } else {
-        lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_BAD_BYTES_CNT(cnf->mac_target)), &rx_bad_bytes_cnt); 
+        ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_BAD_BYTES_CNT(cnf->mac_target)), &rx_bad_bytes_cnt); 
         stats->rx_bad_bytes_delta = rx_bad_bytes_cnt - stats->rx_bad_bytes_prev; 
         stats->rx_bad_bytes_prev = rx_bad_bytes_cnt; 
         if (stats->rx_bad_bytes_delta > 0) { 
-            lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_CRC_ERR_CNT(cnf->mac_target)), &(stats->rx_crc_errors)); 
-            lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_UNDERSIZE_CNT(cnf->mac_target)), &(stats->rx_undersize_errors)); 
-            lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_OVERSIZE_CNT(cnf->mac_target)), &(stats->rx_oversize_errors)); 
+            ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_CRC_ERR_CNT(cnf->mac_target)), &(stats->rx_crc_errors)); 
+            ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_UNDERSIZE_CNT(cnf->mac_target)), &(stats->rx_undersize_errors)); 
+            ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_OVERSIZE_CNT(cnf->mac_target)), &(stats->rx_oversize_errors)); 
         }
     }
     // tracks frames that passed MAC/CRC but discarded by the ingress analyzer
     // gi value is the port index for the ingress port
     // ri value depends on whether the switch was configured by MESA/velocityDRIVE or if its being initialized over spi
     uint32_t frames_lsb = 0; 
-    lan9693_spi_read(ctx, REG_ADDR(VTSS_ANA_AC_STAT_CNT_CFG_PORT_STAT_LSB_CNT(cnf->port_index, cnf->ana_drop_slot)), &frames_lsb);
+    ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_ANA_AC_STAT_CNT_CFG_PORT_STAT_LSB_CNT(cnf->port_index, cnf->ana_drop_slot)), &frames_lsb);
     uint32_t frames_msb = 0;
-    lan9693_spi_read(ctx, REG_ADDR(VTSS_ANA_AC_STAT_CNT_CFG_PORT_STAT_MSB_CNT(cnf->port_index, cnf->ana_drop_slot)), &frames_msb);
+    ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_ANA_AC_STAT_CNT_CFG_PORT_STAT_MSB_CNT(cnf->port_index, cnf->ana_drop_slot)), &frames_msb);
     stats->frames_discarded_by_ingress_analyzer = ((uint64_t)frames_msb << 32) | frames_lsb;
     // tracks frames discarded by egress queues
     // Read transmitted frames for QoS queue 'q' (0..7)
     uint64_t total_drop_frames = 0;
     for (int q = 0; q < 8; q++) {
         uint32_t green_drop = 0, yellow_drop = 0;
-        lan9693_spi_read(ctx, REG_ADDR(VTSS_XQS_CNT(0 + q)), &green_drop);
-        lan9693_spi_read(ctx, REG_ADDR(VTSS_XQS_CNT(8 + q)), &yellow_drop);
+        ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_XQS_CNT(0 + q)), &green_drop);
+        ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_XQS_CNT(8 + q)), &yellow_drop);
         total_drop_frames += (uint64_t)green_drop + yellow_drop;
     }
     stats->frames_discarded_by_egress_queues = total_drop_frames;
