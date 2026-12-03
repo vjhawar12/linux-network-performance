@@ -15,10 +15,29 @@ switch_settings_t port0_cfg = {
 };
 */
 
-bool lan9693_query_init(spi_context_t *ctx, const port_conf_t *cnf) {
+bool lan9693_query_init(spi_context_t *ctx) {
     lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CFG), VTSS_F_XQS_STAT_CFG_STAT_CLEAR_SHOT(0));
     lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CNT_CFG), VTSS_F_XQS_STAT_CNT_CFG_DROP_COUNT_EGRESS(1)); 
-    lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CFG), VTSS_F_XQS_STAT_CFG_STAT_VIEW(cnf->port_index)); 
+    // use the following 2 register writes if velocitydrive/mesa is configuring the switch
+    lan9693_spi_write(
+        ctx, 
+        REG_ADDR(
+            VTSS_ANA_AC_STAT_GLOBAL_CFG_PORT_STAT_GLOBAL_EVENT_MASK(
+                REG_CNT_ANA_AC_PORT_FILTER
+            )
+        ),
+        VTSS_F_ANA_AC_STAT_GLOBAL_CFG_PORT_STAT_GLOBAL_EVENT_MASK_GLOBAL_EVENT_MASK(0x30001)
+    );
+    // count policer drops
+    lan9693_spi_write(
+        ctx, 
+        REG_ADDR(
+            VTSS_ANA_AC_STAT_GLOBAL_CFG_PORT_STAT_GLOBAL_EVENT_MASK(
+                REG_CNT_ANA_AC_PORT_POLICER_DROPS
+            )
+        ),
+        VTSS_F_ANA_AC_STAT_GLOBAL_CFG_PORT_STAT_GLOBAL_EVENT_MASK_GLOBAL_EVENT_MASK(0xf0f0)
+    ); 
     return true;
 }
 
@@ -29,6 +48,8 @@ uint32_t lan9693_query_get_chipid(spi_context_t *ctx) {
 }
 
 void lan9693_query_update_switch_stats(spi_context_t *ctx, switch_stats_t *stats, const port_conf_t *cnf) {
+    // selecting the port from port_conf_t *cnf
+    lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CFG), VTSS_F_XQS_STAT_CFG_STAT_VIEW(cnf->port_index)); 
     // tracks frames rejected at the RX MAC
     uint32_t rx_bad_bytes_cnt = 0; 
     if (cnf->is_10g) {

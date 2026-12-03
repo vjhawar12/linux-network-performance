@@ -5,11 +5,12 @@
 
 #define TO_SPI(_a_) (_a_ & 0x007FFFFF) /* 23 bit SPI address */
 
-int lan9693_spi_read(spi_context_t* ctx, const uint32_t addr, uint32_t *const value) {
+// return 0 for success
+spi_ret_t lan9693_spi_read(spi_context_t* ctx, const uint32_t addr, uint32_t *const value) {
     uint8_t     tx[LAN9693_SPI_BYTES_TO_XFER] = {0};
     uint8_t     rx[sizeof(tx)] = {0};
     uint32_t    siaddr = TO_SPI(addr);
-    int         ret = 0;
+    spi_ret_t   ret = 0;
     int         xferred_bytes = 0;
     memset(tx, 0xff, sizeof(tx));
     tx[0] = (uint8_t)(siaddr >> 16);
@@ -28,12 +29,12 @@ int lan9693_spi_read(spi_context_t* ctx, const uint32_t addr, uint32_t *const va
     return ret;
 }
 
-int lan9693_spi_write(spi_context_t* ctx, const uint32_t addr, const uint32_t value) {
+spi_ret_t lan9693_spi_write(spi_context_t* ctx, const uint32_t addr, const uint32_t value) {
     uint8_t     tx[LAN9693_SPI_BYTES_TO_XFER] = {0};
     uint8_t     rx[sizeof(tx)] = {0};
     uint32_t    siaddr = TO_SPI(addr);
     int         xferred_bytes = 0;
-    int         ret = 0;
+    spi_ret_t   ret = 0;
     tx[0] = (uint8_t)(0x80 | (siaddr >> 16));
     tx[1] = (uint8_t)(siaddr >> 8);
     tx[2] = (uint8_t)(siaddr >> 0);

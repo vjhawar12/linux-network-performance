@@ -8,6 +8,16 @@
 #include <stdbool.h>
 #include <sys/types.h>
 
+typedef enum spi_ret_t {
+    SPI_TRANSFER_FINISHED,
+    SPI_RETRIES_EXCEEDED,
+    SPI_WAITING_FOR_DATA,
+    SPI_BUS_OWNED,
+    SPI_SETUP_FAILED,
+    SPI_SETUP_SUCCESS,
+    SPI_ERR_UNKNOWN
+} spi_ret_t;
+
 typedef enum spi_mode_t {
     SPI_MODE_0,
     SPI_MODE_1,
@@ -29,8 +39,8 @@ typedef struct spi_setup_t {
 // this is an incomplete type in translation units that don't include the definition
 typedef struct spi_context_t spi_context_t; 
 
-int spi_init(spi_context_t **ctx, spi_setup_t *setup);
-int spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len, int *xferred_bytes); 
+spi_ret_t spi_init(spi_context_t **ctx, spi_setup_t *setup);
+spi_ret_t spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len, int *xferred_bytes); 
 void spi_close(spi_context_t **ctx);
 
 #endif

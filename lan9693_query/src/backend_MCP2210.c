@@ -56,7 +56,7 @@ typedef struct __attribute__((packed)) mcp2210_data_recvd_t {
 } mcp2210_data_recvd_t; 
 
 // intitializing the usb to spi adaptor with libusb
-int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
+spi_ret_t spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     struct libusb_init_option opts[] = {
         {
             .option = LIBUSB_OPTION_LOG_LEVEL,
@@ -132,12 +132,12 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
         if (c->device == NULL || c->handle == NULL) {
             printf("Could not find device!");
             libusb_exit(NULL);
-            return 1; 
+            return SPI_SETUP_FAILED; 
         }
     } else {
         printf("No devices found!");
         libusb_exit(NULL);
-        return 1;
+        return SPI_SETUP_FAILED;
     }
     mcp2210_chip_settings chip_settings_xfer = {0};
     chip_settings_xfer.opcode = 0x21;
@@ -167,7 +167,7 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     libusb_interrupt_transfer(c->handle, c->epout_addr, (unsigned char*)&setup_xfer, sizeof(setup_xfer), &xferred_bytes, setup->timeout_ms);   
     if (xferred_bytes != sizeof(setup_xfer)) {
         printf("SPI setup failed!");
-        return -2; 
+        return SPI_SETUP_FAILED; 
     }
     mcp2210_cfg_report_t setup_response = {0};
     libusb_interrupt_transfer(c->handle, c->epin_addr, (unsigned char*)&setup_response, sizeof(setup_response), &xferred_bytes, setup->timeout_ms);
@@ -177,7 +177,7 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
             // check bytes 4-20 and verify they match setup_xfer
             if (memcmp((uint8_t*)&setup_xfer + 4,  (uint8_t*)&setup_response + 4, 17) != 0 || xferred_bytes != sizeof(setup_xfer)) {
                 printf("SPI setup failed!\n");
-                return -2;
+                return SPI_SETUP_FAILED;
             } else {
                 printf("SPI setup succeeded!\n");
             }
@@ -185,19 +185,20 @@ int spi_init(spi_context_t **ctx, spi_setup_t *setup) {
         case 0xF8:
             printf("Settings not written yet!\n");
             if (attempts > max_attempts) {
-                return -1; 
+                return SPI_SETUP_FAILED; 
             }
             attempts++;
             goto retry;
         default:
-            return -2; 
+            return SPI_SETUP_FAILED; 
     }
     *ctx = c; 
-    return 0; 
+    return SPI_SETUP_SUCCESS; 
 }
 
 // len must be <= 60 due to the tx/rx buffers on the mcp2210 
-int spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len, int *xferred_bytes) {
+// returns 0 for success
+spi_ret_t spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len, int *xferred_bytes) {
     if (len > 60) return -3; 
     int attempts = 0; 
     int max_attempts = 50; 
@@ -216,26 +217,26 @@ int spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len, int
     // inspect data_xfer byte index 1 to determine which response 1-5 you're getting and then determine what to do next
     uint8_t status_code = data_recvd.success;
     switch (status_code) {
-        // response 1
+        // response 1: spi bus owned by external host
         case 0xF7:
-            ret = -2;
+            ret = SPI_BUS_OWNED;
             break;
         case 0x00:
             switch (data_recvd.status) {
-                // response 2
+                // response 2: data accepted; transfer starting
                 case 0x20:
                     data_xfer.bytes_to_xfer = 0;
                     attempts++;
                     if (attempts < max_attempts) {
                         goto resend;   
                     }
-                    ret = -1;
+                     ret = SPI_RETRIES_EXCEEDED; 
                     break; 
-                // response 4
+                // response 4: spi engine waiting for more data
                 case 0x30:
-                    ret = -1;
+                    ret = SPI_WAITING_FOR_DATA;
                     break;
-                // response 5
+                // response 5: spi transfer finished
                 case 0x10:
                     if (data_recvd.num_bytes_recvd < len) {                        
                         memcpy(rx, data_recvd.data, data_recvd.num_bytes_recvd);
@@ -244,23 +245,23 @@ int spi_xfer(spi_context_t *ctx, const uint8_t *tx, uint8_t *rx, size_t len, int
                         memcpy(rx, data_recvd.data, len);
                         *xferred_bytes = len;
                     }
-                    ret = 0; 
+                    ret = SPI_TRANSFER_FINISHED; 
                     break;
                 default:
-                    ret = -1;
+                    ret = SPI_ERR_UNKNOWN;
                     break;
             }
             break;
-        // response 3
+        // response 3: spi busy busy; ongoing transfer
         case 0xF8:
             attempts++;
             if (attempts < max_attempts) {
                 goto resend;   
             }
-            ret = -1; 
+            ret = SPI_RETRIES_EXCEEDED; 
             break;
         default:
-            ret = -1; 
+            ret = SPI_ERR_UNKNOWN; 
             break;
     }
     return ret;
