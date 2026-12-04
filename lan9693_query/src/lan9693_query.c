@@ -54,7 +54,7 @@ uint32_t lan9693_query_get_chipid(spi_context_t *ctx) {
 spi_ret_t lan9693_query_update_switch_stats(spi_context_t *ctx, switch_stats_t *stats, const port_conf_t *cnf) {
     // selecting the port from port_conf_t *cnf
     spi_ret_t ret = 0;
-    bool start = true;
+    static bool start = true;
     ret |= lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CFG), VTSS_F_XQS_STAT_CFG_STAT_VIEW(cnf->port_index)); 
     // tracks frames rejected at the RX MAC
     uint32_t rx_bad_bytes_cnt = 0; 

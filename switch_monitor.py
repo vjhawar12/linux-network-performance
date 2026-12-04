@@ -22,7 +22,7 @@ class SpiMode(IntEnum):
 
 class SpiSetup(ctypes.Structure):
     _fields_ = [
-        ("mode", SpiMode),
+        ("mode", ctypes.c_int),
         ("bitrate_hz", ctypes.c_uint32),
         ("bytes_to_xfer", ctypes.c_uint16),
         ("active_cs_low", ctypes.c_bool),
@@ -81,6 +81,7 @@ VTSS_TO_DEV10G_6 = (VTSS_FLA_IO_OFFSET1(0x010b8000) >> 2)
 VTSS_TO_DEV10G_7 = (VTSS_FLA_IO_OFFSET1(0x010c4000) >> 2)
 VTSS_TO_DEV10G_8 = (VTSS_FLA_IO_OFFSET1(0x010d0000) >> 2)
 VTSS_TO_DEV10G_9 = (VTSS_FLA_IO_OFFSET1(0x010dc000) >> 2)
+EXPECTED_CHIP_ID = 0x09693445
 
 types = [
     ctypes.c_int,
@@ -95,30 +96,25 @@ types = [
     ctypes.POINTER(SpiSetup),
 ]
 
-libc.abs.argtypes = types
-libc.abs.restype = types
-
 lib = ctypes.CDLL("lan9693_query/build/liblan9693_query.so")
+lib.get_aggregate_switch_stats.argtypes = [ctypes.POINTER(SwitchStats)]
+lib.get_aggregate_switch_stats.restype=ctypes.c_uint64
 
-lib.update_device.argtypes = types
-lib.update_device.restype = types   
-
-ctx = ctypes.POINTER(SpiContext)
-stats = ctypes.POINTER(SwitchStats)
+ctx = ctypes.POINTER(SpiContext)()
+stats = SwitchStats()
 port_0 = PortConf(
-    port_idx=0,
+    port_index=0,
     mac_target=VTSS_TO_DEV10G_0,
     is_10g=True,
     ana_drop_slot=0,
     xqs_stat_view=0,
     xqs_cnt_idx=0,
-    spi_padding_bytes=1,
 )
 cnf = ctypes.POINTER(port_0)
 setup = SpiSetup(
     mode=0, 
     bitrate_hz=5_000_000, 
-    bytes_to_xfer=64, 
+    bytes_to_xfer=8, 
     active_cs_low=True, 
     idle_cs_high=True, 
     timeout_ms=50
@@ -126,16 +122,27 @@ setup = SpiSetup(
 
 def init():
     global ctx, setup
-    ret = lib.spi_init(ctypes.addressof(ctx), ctypes.POINTER(setup))
-    print(ret)
+    ret = lib.spi_init(ctypes.byref(ctx), ctypes.byref(setup))
+    if ret != SpiRet.SPI_SETUP_SUCCESS:
+        print(ret)
+        return False
     ret = lib.lan9693_query_init(ctx)
-    print(ret)
+    if ret != SpiRet.SPI_TRANSFER_FINISHED:
+        print(ret)
+        return False
     chipid = lib.lan9693_query_get_chipid(ctx)
-    print(chipid)
+    if chipid != EXPECTED_CHIP_ID: 
+        print(chipid)
+        return False
+    return True
 
 def monitor():
     global ctx, stats, cnf
-    ret = lib.lan9693_query_update_switch_stats(ctx, stats, cnf)
+    ret = lib.lan9693_query_update_switch_stats(
+        ctx, 
+        ctypes.byref(stats),
+        ctypes.byref(cnf)
+    )
     print(ret)
     aggregate_stats = lib.get_aggregate_switch_stats(stats)
-    print(aggregate_stats)
+    return aggregate_stats
