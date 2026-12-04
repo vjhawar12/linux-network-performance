@@ -83,22 +83,32 @@ VTSS_TO_DEV10G_8 = (VTSS_FLA_IO_OFFSET1(0x010d0000) >> 2)
 VTSS_TO_DEV10G_9 = (VTSS_FLA_IO_OFFSET1(0x010dc000) >> 2)
 EXPECTED_CHIP_ID = 0x09693445
 
-types = [
-    ctypes.c_int,
-    ctypes.c_uint16,
-    ctypes.c_uint32,
-    ctypes.c_uint64,
-    ctypes.c_bool,
-    SpiRet,
-    ctypes.POINTER(SpiContext),
-    ctypes.POINTER(SwitchStats),
-    ctypes.POINTER(PortConf),
-    ctypes.POINTER(SpiSetup),
-]
-
 lib = ctypes.CDLL("lan9693_query/build/liblan9693_query.so")
 lib.get_aggregate_switch_stats.argtypes = [ctypes.POINTER(SwitchStats)]
 lib.get_aggregate_switch_stats.restype=ctypes.c_uint64
+lib.spi_init.argtypes = [
+    ctypes.POINTER(ctypes.POINTER(SpiContext)),
+    ctypes.POINTER(SpiSetup)
+]
+lib.spi_init.restype = ctypes.c_int
+lib.lan9693_query_init.argtypes = [
+    ctypes.POINTER(SpiContext)
+]
+lib.lan9693_query_init.restype = ctypes.c_int
+lib.lan9693_query_get_chipid.argtypes = [
+    ctypes.POINTER(SpiContext)
+]
+lib.lan9693_query_get_chipid.restype = ctypes.c_uint32
+lib.lan9693_query_update_switch_stats.argtypes = [
+    ctypes.POINTER(SpiContext),
+    ctypes.POINTER(SwitchStats),
+    ctypes.POINTER(PortConf)
+]
+lib.lan9693_query_update_switch_stats.restype = ctypes.c_int
+lib.spi_close.argtypes = [
+    ctypes.POINTER(ctypes.POINTER(SpiContext))
+]
+lib.spi_close.restype = None
 
 ctx = ctypes.POINTER(SpiContext)()
 stats = SwitchStats()
@@ -110,7 +120,6 @@ port_0 = PortConf(
     xqs_stat_view=0,
     xqs_cnt_idx=0,
 )
-cnf = ctypes.POINTER(port_0)
 setup = SpiSetup(
     mode=0, 
     bitrate_hz=5_000_000, 
@@ -124,25 +133,28 @@ def init():
     global ctx, setup
     ret = lib.spi_init(ctypes.byref(ctx), ctypes.byref(setup))
     if ret != SpiRet.SPI_SETUP_SUCCESS:
-        print(ret)
-        return False
+        raise RuntimeError(f"SPI setup failed: {ret}")
     ret = lib.lan9693_query_init(ctx)
     if ret != SpiRet.SPI_TRANSFER_FINISHED:
-        print(ret)
-        return False
+        raise RuntimeError(f"SPI transfer failed: {ret}")
     chipid = lib.lan9693_query_get_chipid(ctx)
     if chipid != EXPECTED_CHIP_ID: 
-        print(chipid)
-        return False
+        raise RuntimeError(f"LAN9693 Chip ID incorrect: {ret}")
     return True
 
 def monitor():
-    global ctx, stats, cnf
+    global ctx, stats, port_0
     ret = lib.lan9693_query_update_switch_stats(
         ctx, 
         ctypes.byref(stats),
-        ctypes.byref(cnf)
+        ctypes.byref(port_0)
     )
-    print(ret)
+    if ret != SpiRet.SPI_TRANSFER_FINISHED:
+        raise RuntimeError(f"Switch statistics update failed: {ret}")
     aggregate_stats = lib.get_aggregate_switch_stats(stats)
     return aggregate_stats
+
+def close():
+    global ctx
+    if ctx:
+        lib.spi_close(ctypes.byref(ctx))
