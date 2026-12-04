@@ -21,17 +21,16 @@ add_executable(
     02_af_packet/helpers.cpp
     02_af_packet/packet_generator.cpp
     02_af_packet/packet_receiver.cpp
-    lan9693_query/src/lan9693_spi.c
-    lan9693_query/src/lan9693_query.c
-    lan9693_query/src/backend_MCP2210.c
-    lan9693_query/include/switch_statistics.h
 )
 
 # 5. Attach header directories directly to the target
 target_include_directories(linux_network_performance PRIVATE include)
 
-#6. Link against libusb
+add_subdirectory(lan9693_query)
+
+#6. Link against libusb and the shared library
 target_link_libraries(
     linux_network_performance
     PRIVATE PkgConfig::LIBUSB
+    PRIVATE lan9693_query
 )
