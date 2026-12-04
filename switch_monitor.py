@@ -115,12 +115,27 @@ port_0 = PortConf(
     spi_padding_bytes=1,
 )
 cnf = ctypes.POINTER(port_0)
+setup = SpiSetup(
+    mode=0, 
+    bitrate_hz=5_000_000, 
+    bytes_to_xfer=64, 
+    active_cs_low=True, 
+    idle_cs_high=True, 
+    timeout_ms=50
+)
 
-ret = lib.lan9693_query_init(ctx)
-print(ret)
-chipid = lib.lan9693_query_get_chipid(ctx)
-print(chipid)
-ret = lib.lan9693_query_update_switch_stats(ctx, stats, cnf)
-print(ret)
-aggregate_stats = lib.get_aggregate_switch_stats(stats)
-print(aggregate_stats)
+def init():
+    global ctx, setup
+    ret = lib.spi_init(ctypes.addressof(ctx), ctypes.POINTER(setup))
+    print(ret)
+    ret = lib.lan9693_query_init(ctx)
+    print(ret)
+    chipid = lib.lan9693_query_get_chipid(ctx)
+    print(chipid)
+
+def monitor():
+    global ctx, stats, cnf
+    ret = lib.lan9693_query_update_switch_stats(ctx, stats, cnf)
+    print(ret)
+    aggregate_stats = lib.get_aggregate_switch_stats(stats)
+    print(aggregate_stats)
