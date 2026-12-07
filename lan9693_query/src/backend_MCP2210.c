@@ -1,5 +1,6 @@
 #include "../include/spi_hal.h"
 #include "../include/lan9693_spi.h"
+#include "../include/log.h"
 #include <libusb-1.0/libusb.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,7 +66,7 @@ spi_ret_t spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     };
     int ret = libusb_init_context(NULL, opts, 1); 
     if (ret < 0) {
-        printf("libusb_init_context failed with: %s\n", libusb_error_name(ret)); 
+        LOG("libusb_init_context failed with: %s\n", libusb_error_name(ret)); 
         libusb_exit(NULL);
         return ret; 
     }
@@ -77,7 +78,7 @@ spi_ret_t spi_init(spi_context_t **ctx, spi_setup_t *setup) {
             struct libusb_device_descriptor desc;
             int _ret = libusb_get_device_descriptor(list[i], &desc); 
             if (_ret < 0) {
-                printf("libusb_get_device_descriptor failed with: %s\n", libusb_error_name(_ret)); 
+                LOG("libusb_get_device_descriptor failed with: %s\n", libusb_error_name(_ret)); 
                 libusb_exit(NULL);
                 return _ret;
             }
@@ -88,7 +89,7 @@ spi_ret_t spi_init(spi_context_t **ctx, spi_setup_t *setup) {
                 c->device = list[i]; 
                 int ret = libusb_open(c->device, &c->handle); 
                 if (ret != 0) {
-                    printf("libusb_open failed with: %s\n", libusb_error_name(ret));
+                    LOG("libusb_open failed with: %s\n", libusb_error_name(ret));
                     libusb_close(c->handle); 
                     libusb_exit(NULL); 
                     return ret;
@@ -117,11 +118,11 @@ spi_ret_t spi_init(spi_context_t **ctx, spi_setup_t *setup) {
                 }
                 ret = libusb_set_auto_detach_kernel_driver(c->handle, 1);
                 if (ret == LIBUSB_ERROR_NOT_SUPPORTED) {
-                    printf("Kernel detachment not supported on this platform\n");
+                    LOG("Kernel detachment not supported on this platform\n");
                 }
                 ret = libusb_claim_interface(c->handle, 0);
                 if (ret != 0) {
-                    printf("libusb_claim_interface failed with: %s\n", libusb_error_name(ret)); 
+                    LOG("libusb_claim_interface failed with: %s\n", libusb_error_name(ret)); 
                     libusb_close(c->handle); 
                     libusb_exit(NULL);
                     return ret;
@@ -130,12 +131,12 @@ spi_ret_t spi_init(spi_context_t **ctx, spi_setup_t *setup) {
             } 
         }
         if (c->device == NULL || c->handle == NULL) {
-            printf("Could not find device!");
+            LOG("Could not find device!");
             libusb_exit(NULL);
             return SPI_SETUP_FAILED; 
         }
     } else {
-        printf("No devices found!");
+        LOG("No devices found!");
         libusb_exit(NULL);
         return SPI_SETUP_FAILED;
     }
@@ -166,7 +167,7 @@ spi_ret_t spi_init(spi_context_t **ctx, spi_setup_t *setup) {
     retry:
     libusb_interrupt_transfer(c->handle, c->epout_addr, (unsigned char*)&setup_xfer, sizeof(setup_xfer), &xferred_bytes, setup->timeout_ms);   
     if (xferred_bytes != sizeof(setup_xfer)) {
-        printf("SPI setup failed!");
+        LOG("SPI setup failed!");
         return SPI_SETUP_FAILED; 
     }
     mcp2210_cfg_report_t setup_response = {0};
@@ -176,14 +177,14 @@ spi_ret_t spi_init(spi_context_t **ctx, spi_setup_t *setup) {
         case 0x00:
             // check bytes 4-20 and verify they match setup_xfer
             if (memcmp((uint8_t*)&setup_xfer + 4,  (uint8_t*)&setup_response + 4, 17) != 0 || xferred_bytes != sizeof(setup_xfer)) {
-                printf("SPI setup failed!\n");
+                LOG("SPI setup failed!\n");
                 return SPI_SETUP_FAILED;
             } else {
-                printf("SPI setup succeeded!\n");
+                LOG("SPI setup succeeded!\n");
             }
             break;
         case 0xF8:
-            printf("Settings not written yet!\n");
+            LOG("Settings not written yet!\n");
             if (attempts > max_attempts) {
                 return SPI_SETUP_FAILED; 
             }

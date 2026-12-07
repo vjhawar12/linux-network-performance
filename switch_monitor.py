@@ -58,13 +58,7 @@ class LibusbDeviceHandle(ctypes.Structure):
     pass
 
 class SpiContext(ctypes.Structure):
-    _fields_ = [
-        ("device", ctypes.POINTER(LibusbDevice)),
-        ("handle", ctypes.POINTER(LibusbDeviceHandle)),
-        ("epout_addr", ctypes.c_ubyte),
-        ("epin_addr", ctypes.c_ubyte),
-        ("timeout_ms", ctypes.c_ssize_t)
-    ]
+    pass
 
 VTSS_FLA_IO_ORIGIN1_OFFSET = 0x02000000
 
@@ -120,6 +114,14 @@ port_0 = PortConf(
     xqs_stat_view=0,
     xqs_cnt_idx=0,
 )
+port_1 = PortConf(
+    port_index=1,
+    mac_target=VTSS_TO_DEV10G_1,
+    is_10g=True,
+    ana_drop_slot=0,
+    xqs_stat_view=0,
+    xqs_cnt_idx=0,
+)
 setup = SpiSetup(
     mode=0, 
     bitrate_hz=5_000_000, 
@@ -129,29 +131,31 @@ setup = SpiSetup(
     timeout_ms=50
 )
 
-def init():
-    global ctx, setup
+def init(setup=setup):
+    global ctx
     ret = lib.spi_init(ctypes.byref(ctx), ctypes.byref(setup))
     if ret != SpiRet.SPI_SETUP_SUCCESS:
         raise RuntimeError(f"SPI setup failed: {ret}")
+    chipid = lib.lan9693_query_get_chipid(ctx)
+    if chipid != EXPECTED_CHIP_ID:
+        close() 
+        raise RuntimeError(f"LAN9693 Chip ID incorrect: {chipid:#010x}")
     ret = lib.lan9693_query_init(ctx)
     if ret != SpiRet.SPI_TRANSFER_FINISHED:
+        close()
         raise RuntimeError(f"SPI transfer failed: {ret}")
-    chipid = lib.lan9693_query_get_chipid(ctx)
-    if chipid != EXPECTED_CHIP_ID: 
-        raise RuntimeError(f"LAN9693 Chip ID incorrect: {ret}")
     return True
 
-def monitor():
-    global ctx, stats, port_0
+def monitor(stats=stats, port=port_0):
+    global ctx
     ret = lib.lan9693_query_update_switch_stats(
         ctx, 
         ctypes.byref(stats),
-        ctypes.byref(port_0)
+        ctypes.byref(port)
     )
     if ret != SpiRet.SPI_TRANSFER_FINISHED:
         raise RuntimeError(f"Switch statistics update failed: {ret}")
-    aggregate_stats = lib.get_aggregate_switch_stats(stats)
+    aggregate_stats = lib.get_aggregate_switch_stats(ctypes.byref(stats))
     return aggregate_stats
 
 def close():

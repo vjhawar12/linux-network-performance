@@ -54,7 +54,6 @@ uint32_t lan9693_query_get_chipid(spi_context_t *ctx) {
 spi_ret_t lan9693_query_update_switch_stats(spi_context_t *ctx, switch_stats_t *stats, const port_conf_t *cnf) {
     // selecting the port from port_conf_t *cnf
     spi_ret_t ret = 0;
-    static bool start = true;
     ret |= lan9693_spi_write(ctx, REG_ADDR(VTSS_XQS_STAT_CFG), VTSS_F_XQS_STAT_CFG_STAT_VIEW(cnf->port_index)); 
     // tracks frames rejected at the RX MAC
     uint32_t rx_bad_bytes_cnt = 0; 
@@ -62,21 +61,19 @@ spi_ret_t lan9693_query_update_switch_stats(spi_context_t *ctx, switch_stats_t *
         ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_BAD_BYTES_CNT(cnf->mac_target)), &rx_bad_bytes_cnt); 
         stats->rx_bad_bytes_delta = rx_bad_bytes_cnt - stats->rx_bad_bytes_prev; 
         stats->rx_bad_bytes_prev = rx_bad_bytes_cnt; 
-        if (start || stats->rx_bad_bytes_delta > 0) { 
+        if (stats->rx_bad_bytes_delta > 0) { 
             ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_CRC_ERR_CNT(cnf->mac_target)), &(stats->rx_crc_errors)); 
             ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_UNDERSIZE_CNT(cnf->mac_target)), &(stats->rx_undersize_errors)); 
             ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_DEV10G_RX_OVERSIZE_CNT(cnf->mac_target)), &(stats->rx_oversize_errors)); 
-            start = false;
         }
     } else {
         ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_BAD_BYTES_CNT(cnf->mac_target)), &rx_bad_bytes_cnt); 
         stats->rx_bad_bytes_delta = rx_bad_bytes_cnt - stats->rx_bad_bytes_prev; 
         stats->rx_bad_bytes_prev = rx_bad_bytes_cnt; 
-        if (start || stats->rx_bad_bytes_delta > 0) { 
+        if (stats->rx_bad_bytes_delta > 0) { 
             ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_CRC_ERR_CNT(cnf->mac_target)), &(stats->rx_crc_errors)); 
             ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_UNDERSIZE_CNT(cnf->mac_target)), &(stats->rx_undersize_errors)); 
             ret |= lan9693_spi_read(ctx, REG_ADDR(VTSS_ASM_RX_OVERSIZE_CNT(cnf->mac_target)), &(stats->rx_oversize_errors)); 
-            start = false;
         }
     }
     // tracks frames that passed MAC/CRC but discarded by the ingress analyzer
