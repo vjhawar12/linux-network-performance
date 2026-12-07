@@ -2,6 +2,7 @@
 #include "../include/spi_hal.h"
 #include <string.h>
 #include "../include/log.h"
+#include <stdio.h>
 
 #define TO_SPI(_a_) (_a_ & 0x007FFFFF) /* 23 bit SPI address */
 
