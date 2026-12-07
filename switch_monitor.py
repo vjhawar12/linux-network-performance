@@ -105,33 +105,8 @@ lib.spi_close.argtypes = [
 lib.spi_close.restype = None
 
 ctx = ctypes.POINTER(SpiContext)()
-stats = SwitchStats()
-port_0 = PortConf(
-    port_index=0,
-    mac_target=VTSS_TO_DEV10G_0,
-    is_10g=True,
-    ana_drop_slot=0,
-    xqs_stat_view=0,
-    xqs_cnt_idx=0,
-)
-port_1 = PortConf(
-    port_index=1,
-    mac_target=VTSS_TO_DEV10G_1,
-    is_10g=True,
-    ana_drop_slot=0,
-    xqs_stat_view=0,
-    xqs_cnt_idx=0,
-)
-setup = SpiSetup(
-    mode=0, 
-    bitrate_hz=5_000_000, 
-    bytes_to_xfer=8, 
-    active_cs_low=True, 
-    idle_cs_high=True, 
-    timeout_ms=50
-)
 
-def init(setup=setup):
+def init(setup):
     global ctx
     ret = lib.spi_init(ctypes.byref(ctx), ctypes.byref(setup))
     if ret != SpiRet.SPI_SETUP_SUCCESS:
@@ -146,7 +121,7 @@ def init(setup=setup):
         raise RuntimeError(f"SPI transfer failed: {ret}")
     return True
 
-def monitor(stats, port):
+def total_drops(stats, port):
     global ctx
     if not ctx:
         raise RuntimeError("Switch monitor not initialized")

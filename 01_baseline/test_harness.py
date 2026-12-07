@@ -13,6 +13,7 @@ import asyncio
 from select import select
 import packet_generation
 import socket
+import switch_monitor
 
 """ 
 Sending packets from one network interface to another on the linux machine with the switch in between 
@@ -60,6 +61,24 @@ class HighPerformanceTimer:
     def remaining_ms(self):
         now = time.monotonic_ns() / 1E6
         return max(0, self.deadline_ms - now)
+
+class NetworkSwitch:
+    def __init__(self, stats, port_list, setup):
+        self.telemetry = dict()
+        self.stop_collection = False
+        self.stats = stats
+        self.port_list = port_list
+        self.setup = setup
+
+    def _collect(self):  
+        timestamp = time.time()      
+        switch_total_drops = switch_monitor.total_drops()
+        self.telemetry["total_packet_drops"] = (timestamp, switch_total_drops)
+
+    def snapshot(self):
+        # reporting a snapshot of the telemetry dict 
+        # and the exact timestamp in ms when it was taken
+        return self.telemetry.copy(), time.monotonic_ns() / 1E6
 
 class NetworkInterface:
     STAT_NAMES = {
@@ -350,7 +369,7 @@ async def generate_traffic_async(rx, tx, bitrate, duration):
 # this method might return later than when the timestamp was actually taken
 # but it returns the earlier timestamp which is correctly associated with the data
 # scheduled with asyncio.create_task
-async def monitor(is_tx, conn, buffer, fname, client):
+async def monitor_network_interface(is_tx, conn, buffer, fname, client):
     _timestamp_ms = time.monotonic_ns() / 1E6
     length = 0
     while not NetworkInterfaceProcess.stop_collection.is_set():
@@ -364,14 +383,23 @@ async def monitor(is_tx, conn, buffer, fname, client):
         # since this isn't a strict deadline
         if time.monotonic_ns() / 1E6 - _timestamp_ms > 1000:
             _timestamp_ms = time.monotonic_ns() / 1E6
-            publish(is_tx, buffer[length:], fname, client)
+            publish_intf_data(is_tx, buffer[length:], fname, client)
             length = len(buffer)
         # sleep for 5 ms to avoid 100% cpu spin while catching the data arriving every 10ms
         await asyncio.sleep(0.005)
     # publish one last time to include the last chunk of data
-    publish(is_tx, buffer[length:], fname, client)
+    publish_intf_data(is_tx, buffer[length:], fname, client)
 
-def publish(is_tx, buffer, fname, client):
+async def monitor_network_switch(nws, fname, client):
+    while not nws.stop_collection:
+        data = nws.snapshot()
+        _timestamp_ms = time.monotonic_ns() / 1E6
+        if time.monotonic_ns() / 1E6 - _timestamp_ms > 1000:
+            publish_nws_data(fname, data, client)
+        # sleep for 10ms to collect snapshots at roughly same rate as network interface statistics
+        await asyncio.sleep(0.01)
+
+def publish_intf_data(is_tx, buffer, fname, client):
     with open(fname, 'a') as f:
         message = None
         record = dict()
@@ -380,6 +408,18 @@ def publish(is_tx, buffer, fname, client):
             f.write(message)
             record.update({
                 "TX" : is_tx,
+                "timestamp_ms" : line[1],
+                "data" : line[0]
+            })
+            client.send(json.dumps(record).encode("utf-8"))
+
+def publish_nws_data(fname, data, client):
+    with open(fname, 'a') as f:
+        record = dict()
+        for line in data:
+            message = f"Timestamp ms: {line[1]} Data: {line[0]}"
+            f.write(message)
+            record.update({
                 "timestamp_ms" : line[1],
                 "data" : line[0]
             })
@@ -469,10 +509,11 @@ async def run_test(rx, tx, bitrate, duration, buffer_tx, buffer_rx):
     print(f"UDP datagram loss (%): {summary_received['lost_percent']}")
     print(f"UDP jitter (ms): {summary_received['jitter_ms']}")
 
-async def app(tx_conn_1, rx_conn_1, tx_conn_2, rx_conn_2, buffer_tx, buffer_rx, args, client):
+async def app(nws, tx_conn_1, rx_conn_1, tx_conn_2, rx_conn_2, buffer_tx, buffer_rx, args, client):
     # want tx and rx statistics to be monitored concurrently with asyncio
-    monitor_tx = asyncio.create_task(monitor(True, tx_conn_2, buffer_tx, args.tx_file, client))
-    monitor_rx = asyncio.create_task(monitor(False, rx_conn_2, buffer_rx, args.rx_file, client))
+    monitor_tx = asyncio.create_task(monitor_network_interface(True, tx_conn_2, buffer_tx, args.tx_file, client))
+    monitor_rx = asyncio.create_task(monitor_network_interface(False, rx_conn_2, buffer_rx, args.rx_file, client))
+    monitor_switch = asyncio.create_task(monitor_network_switch(nws, args.nws_file, client))
     # print out all the interfaces found on the machine
     NetworkInterface.discover_interfaces()
     # create the tx and rx interfaces from command line arguments   
@@ -489,7 +530,7 @@ async def app(tx_conn_1, rx_conn_1, tx_conn_2, rx_conn_2, buffer_tx, buffer_rx, 
     # running the iperf3 test to measure packet drop
     await run_test(rx, tx, args.bitrate, args.duration, buffer_tx, buffer_rx)
     # need to wait for monitor to finish before app returns and shutdown
-    await asyncio.gather(monitor_tx, monitor_rx)
+    await asyncio.gather(monitor_tx, monitor_rx, monitor_switch)
 
 # only want to execute this code if the file is ran directly and not if its imported somewhere else
 # eventually we want to position this as a reusable module for testing which provides relevent functions
@@ -505,6 +546,7 @@ if __name__ == "__main__":
     parser.add_argument("--duration", type=int, default=10)
     parser.add_argument("--tx_file", default="tx.txt")
     parser.add_argument("--rx_file", default="rx.txt")
+    parser.add_argument("--nws_file", default="nws.txt")
     parser.add_argument("socket_path")
     args = parser.parse_args()
     if args.rx_namespace is not None and args.rx_namespace in netns.listnetns():
@@ -514,6 +556,37 @@ if __name__ == "__main__":
         pass
     with open(args.rx_file, "w") as f:
         pass
+    with open(args.nws_file, "w") as f:
+        pass
+    
+    nws = NetworkSwitch(
+        switch_monitor.SwitchStats(),
+        (switch_monitor.PortConf(
+            port_index=0,
+            mac_target=switch_monitor.VTSS_TO_DEV10G_0,
+            is_10g=True,
+            ana_drop_slot=0,
+            xqs_stat_view=0,
+            xqs_cnt_idx=0,
+        ),
+        switch_monitor.PortConf(
+            port_index=1,
+            mac_target=switch_monitor.VTSS_TO_DEV10G_1,
+            is_10g=True,
+            ana_drop_slot=0,
+            xqs_stat_view=0,
+            xqs_cnt_idx=0,
+        )),
+        switch_monitor.SpiSetup(
+            mode=0, 
+            bitrate_hz=5_000_000, 
+            bytes_to_xfer=8, 
+            active_cs_low=True, 
+            idle_cs_high=True, 
+            timeout_ms=50
+        )
+    )
+
     # create pipes for one-way process-to-process communication on the same machine
     # internally the kernel creates a FIFO and coordinates access
     tx_conn_1, tx_conn_2 = Pipe()  
@@ -530,7 +603,7 @@ if __name__ == "__main__":
     # viewing statistics in real time
     try:
         # creates the event loop for asyncio with the first coroutine as 'app'
-        asyncio.run(app(tx_conn_1, rx_conn_1, tx_conn_2, rx_conn_2, buffer_tx, buffer_rx, args, client))
+        asyncio.run(app(nws, tx_conn_1, rx_conn_1, tx_conn_2, rx_conn_2, buffer_tx, buffer_rx, args, client))
         # calling join at the end of the program for cleanup
         NetworkInterfaceProcess.joinall()
     finally:

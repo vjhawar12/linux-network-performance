@@ -78,14 +78,14 @@ unix_socket_path = args.socket_path
 data_size = int(args.packet_size)
 duration_seconds = float(args.duration_s)
 
-def receive_data(socket_path, data_size, deadline, queue_tx, queue_rx):
+def receive_data(socket_path, data_size, deadline, queue_tx, queue_rx, queue_nws):
     try:
         os.unlink(socket_path)
     except OSError:
         if os.path.exists(socket_path):
             raise
 
-    prev_tx, prev_rx = None, None
+    prev_tx, prev_rx, prev_nws = None, None, None
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
         s.bind(socket_path)
         s.settimeout(0.5)
@@ -96,50 +96,76 @@ def receive_data(socket_path, data_size, deadline, queue_tx, queue_rx):
                 continue
 
             json_data = json.loads(data.decode("utf-8"))
-            is_tx = json_data.get("TX") is True
-            prev = prev_tx if is_tx else prev_rx
-
+            _data = json_data.get("TX")
+            is_nws = _data is None
+            is_tx = _data is True
+            is_rx = _data is False
+            if is_nws:
+                prev = prev_nws
+            elif is_tx:
+                prev = prev_tx
+            elif is_rx:
+                prev = prev_rx
+            
             if prev is not None:
-                dt = json_data["timestamp_ms"] - prev["timestamp_ms"]
-                byte_key = "tx_bytes" if is_tx else "rx_bytes"
-                drop_key = "tx_dropped" if is_tx else "rx_dropped"
-                db = json_data["data"][byte_key][1] - prev["data"][byte_key][1]
+                if not is_nws:
+                    dt = json_data["timestamp_ms"] - prev["timestamp_ms"]
+                    byte_key = "tx_bytes" if is_tx else "rx_bytes"
+                    drop_key = "tx_dropped" if is_tx else "rx_dropped"
+                    db = json_data["data"][byte_key][1] - prev["data"][byte_key][1]
 
-                if dt > 0 and db >= 0:
-                    cur_d = json_data["data"]
-                    prv_d = prev["data"]
+                    if dt > 0 and db >= 0:
+                        cur_d = json_data["data"]
+                        prv_d = prev["data"]
 
-                    nic_drops = max(
-                        0,
-                        cur_d.get(drop_key, [0, 0])[1] - prv_d.get(drop_key, [0, 0])[1],
-                    )
-                    qdisc_drops = max(
-                        0,
-                        cur_d.get("qdisc_drops", [0, 0])[1]
-                        - prv_d.get("qdisc_drops", cur_d.get("qdisc_drops", [0, 0]))[1],
-                    )
-                    rcv_errs = max(
-                        0,
-                        cur_d.get("RcvBufErrors", [0, 0])[1]
-                        - prv_d.get("RcvBufErrors", cur_d.get("RcvBufErrors", [0, 0]))[1],
-                    )
+                        nic_drops = max(
+                            0,
+                            cur_d.get(drop_key, [0, 0])[1] - prv_d.get(drop_key, [0, 0])[1],
+                        )
+                        qdisc_drops = max(
+                            0,
+                            cur_d.get("qdisc_drops", [0, 0])[1]
+                            - prv_d.get("qdisc_drops", cur_d.get("qdisc_drops", [0, 0]))[1],
+                        )
+                        rcv_errs = max(
+                            0,
+                            cur_d.get("RcvBufErrors", [0, 0])[1]
+                            - prv_d.get("RcvBufErrors", cur_d.get("RcvBufErrors", [0, 0]))[1],
+                        )
 
-                    sample_tuple = (
-                        json_data["timestamp_ms"],
-                        8 * db / (dt * 1_000_000),
-                        nic_drops,
-                        qdisc_drops,
-                        rcv_errs,
-                    )
-                    if is_tx:
-                        queue_tx.append(sample_tuple)
-                    else:
-                        queue_rx.append(sample_tuple)
-
+                        sample_tuple = (
+                            json_data["timestamp_ms"],
+                            8 * db / (dt * 1_000_000),
+                            nic_drops,
+                            qdisc_drops,
+                            rcv_errs,
+                        )
+                        if is_tx:
+                            queue_tx.append(sample_tuple)
+                        else:
+                            queue_rx.append(sample_tuple)
+                else:
+                    dt = json_data["timestamp_ms"] - prev["timestamp_ms"]
+                    db = json_data["data"]["total_packet_drops"][1] - prev["data"]["total_packet_drops"][1]
+                    if dt > 0 and db >= 0:
+                        cur_d = json_data["data"]
+                        prv_d = prev["data"]
+                        total_packet_drops = max(
+                                0,
+                                cur_d.get("total_packet_drops", [0, 0])[1] - prv_d.get("total_packet_drops", [0, 0])[1],
+                            )
+                        sample_tuple = (
+                            json_data["timestamp_ms"],
+                            8 * db / (dt * 1_000_000),
+                            total_packet_drops,
+                        )
+                        queue_nws.append(sample_tuple)
             if is_tx:
                 prev_tx = json_data
-            else:
+            elif is_rx:
                 prev_rx = json_data
+            elif is_nws:
+                prev_nws = json_data
 
 @st.fragment(run_every="0.5s")
 def live_chart(queue_tx, queue_rx):
