@@ -15,7 +15,8 @@ typedef enum spi_ret_t {
     SPI_BUS_OWNED         = (1U << 3),
     SPI_SETUP_FAILED      = (1U << 4),
     SPI_SETUP_SUCCESS     = (1U << 5),
-    SPI_ERR_UNKNOWN       = (1U << 6)
+    SPI_ERR_UNKNOWN       = (1U << 6),
+    SPI_TRANFER_FAILED    = (1U << 7)
 } spi_ret_t;
 
 typedef enum spi_mode_t {

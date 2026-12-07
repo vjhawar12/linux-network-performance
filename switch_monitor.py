@@ -146,8 +146,10 @@ def init(setup=setup):
         raise RuntimeError(f"SPI transfer failed: {ret}")
     return True
 
-def monitor(stats=stats, port=port_0):
+def monitor(stats, port):
     global ctx
+    if not ctx:
+        raise RuntimeError("Switch monitor not initialized")
     ret = lib.lan9693_query_update_switch_stats(
         ctx, 
         ctypes.byref(stats),
